@@ -1,0 +1,22 @@
+{
+  "files": {
+    "src/calc.py": {
+      "executed_lines": [1, 2, 3, 5],
+      "missing_lines": [4, 6, 7],
+      "excluded_lines": [],
+      "executed_branches": [[3, 5]],
+      "missing_branches": [[3, 4], [6, 7]],
+      "summary": {
+        "covered_lines": 4,
+        "num_statements": 7,
+        "percent_covered": 50.0,
+        "missing_lines": 3,
+        "num_branches": 3,
+        "covered_branches": 1
+      }
+    }
+  },
+  "totals": {
+    "percent_covered": 50.0
+  }
+}

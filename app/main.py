@@ -17,6 +17,8 @@ from .schemas import (
     BuildResponse,
     BuildStatus,
     ReportAccepted,
+    ReuseRequest,
+    ReuseResponse,
     UncoveredResponse,
 )
 
@@ -29,10 +31,11 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Coverage Collector",
-    version="1.0.0",
+    version="1.1.0",
     description=(
         "接收 coverage.py JSON 报告的分片覆盖收集服务。"
-        "支持按尝试号换报、事务化重算与逐文件未覆盖查询。"
+        "支持按尝试号换报、跨构建分片复用（CI 中断后另开构建补跑）、"
+        "事务化重算与逐文件未覆盖查询。"
     ),
     lifespan=lifespan,
 )
@@ -67,6 +70,7 @@ def register_build(
         build_id=manifest.build_id,
         expected_shards=manifest.expected_shards,
         registered_files=n_files,
+        fingerprint=manifest.fingerprint,
     )
 
 
@@ -126,6 +130,31 @@ async def upload_report(
         # 尝试号过旧：当前生效版本不动。
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return ReportAccepted(**result)
+
+
+# ---------------------------------------------------------------- 跨构建复用
+
+@app.post("/builds/{build_id}/reuse", response_model=ReuseResponse)
+def reuse_build_shards(
+    build_id: str,
+    req: ReuseRequest,
+    conn: sqlite3.Connection = Depends(get_conn),
+) -> ReuseResponse:
+    """把来源构建已实跑完成的分片复用到当前（目标）构建。
+
+    两个构建须登记同一指纹、预期分片数与文件清单一致；所选分片在来源
+    须有实跑生效的报告、在目标须尚无报告。整批在一个事务内生效，
+    任一校验失败或写入异常时目标构建保持不变。
+    """
+    try:
+        result = repository.reuse_shards(
+            conn, build_id, req.source_build_id, req.shards
+        )
+    except repository.NotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except repository.ConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return ReuseResponse(**result)
 
 
 # ---------------------------------------------------------------- 未覆盖查询
